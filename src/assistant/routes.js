@@ -131,6 +131,7 @@ router.post('/whatsapp', async (req, res) => {
 // ── Client portal ────────────────────────────────────────────────
 
 router.post('/portal-alert', portal.receive);
+router.post('/portal-invoice', require('./portalInvoice').receive);
 
 // ── OAuth (connect Gmail / Zoho) ─────────────────────────────────
 

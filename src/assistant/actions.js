@@ -266,4 +266,4 @@ async function recent(limit = 10) {
   return rows.map(a => ({ id: a.shortCode, kind: a.kind, status: a.status, summary: a.summary, created: a.createdAt, result: a.result }));
 }
 
-module.exports = { propose, handleConfirmation, execute, recent, KIND_NAMES, parseDecision };
+module.exports = { selfApi, propose, handleConfirmation, execute, recent, KIND_NAMES, parseDecision };

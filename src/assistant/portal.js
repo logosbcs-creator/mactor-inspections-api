@@ -3,7 +3,8 @@
 // restart or a Twilio failure never loses one, and the 5-minute cron retries.
 // Emergencies go out at any hour, even when Mac is paused, by WhatsApp AND SMS.
 // The rest waits for 07:00-22:00. Both also leave a copy by email.
-// Alerts with `to` are for the client's people: one English email, nothing else.
+// Alerts with `to` are for one other person: a client gets one English email; a technician gets
+// an email, or a text when `to` is a phone number (+1...), in their language.
 const crypto = require('crypto');
 const prisma = require('../services/database');
 const cfg = require('./config');
@@ -26,14 +27,21 @@ function authorized(req) {
 
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
+// `lang` comes only with emails for technicians, who read them in their own language.
+const CHROME = {
+  client: { open: 'Open in the portal', foot: 'You receive this because you have access to the MacTor client portal.' },
+  en: { open: 'Open the order', foot: 'You receive this because MacTor assigns you work orders.' },
+  es: { open: 'Abrir la orden', foot: 'Recibes esto porque MacTor te asigna órdenes de trabajo.' },
+};
+
 async function emailClient(a) {
   if (!process.env.RESEND_API_KEY) throw new Error('RESEND_API_KEY is missing');
   const { Resend } = require('resend');
-  const foot = 'You receive this because you have access to the MacTor client portal.';
+  const { open, foot } = CHROME[a.lang] || CHROME.client;
   const { error } = await new Resend(process.env.RESEND_API_KEY).emails.send({
     from: CLIENT_FROM, replyTo: CLIENT_REPLY, to: a.to, subject: a.title,
-    text: [a.body, a.url && `Open it in the portal: ${a.url}`, foot].filter(Boolean).join('\n\n'),
-    html: `<div style="font:16px/1.5 Arial,sans-serif;color:#16191d;max-width:560px"><p style="font-weight:bold">MacTor Construction</p><h1 style="font-size:20px">${esc(a.title)}</h1><p>${esc(a.body).replace(/\n/g, '<br>')}</p>${a.url ? `<p><a href="${esc(a.url)}" style="display:inline-block;background:#16191d;color:#fff;padding:12px 18px;border-radius:7px;text-decoration:none">Open in the portal</a></p>` : ''}<p style="font-size:13px;color:#4d555e">${foot}</p></div>`,
+    text: [a.body, a.url && `${open}: ${a.url}`, foot].filter(Boolean).join('\n\n'),
+    html: `<div style="font:16px/1.5 Arial,sans-serif;color:#16191d;max-width:560px"><p style="font-weight:bold">MacTor Construction</p><h1 style="font-size:20px">${esc(a.title)}</h1><p>${esc(a.body).replace(/\n/g, '<br>')}</p>${a.url ? `<p><a href="${esc(a.url)}" style="display:inline-block;background:#16191d;color:#fff;padding:12px 18px;border-radius:7px;text-decoration:none">${open}</a></p>` : ''}<p style="font-size:13px;color:#4d555e">${foot}</p></div>`,
   });
   if (error) throw new Error(error.message);
 }
@@ -49,6 +57,8 @@ async function sendEmail(a) {
   if (error) throw new Error(error.message);
 }
 
+const isPhone = to => /^\+\d{11,15}$/.test(to || '');
+
 // Tries every channel that hasn't gone out yet and remembers which ones did.
 async function deliver(ev) {
   const a = ev.meta;
@@ -60,6 +70,10 @@ async function deliver(ev) {
     try { await fn(); sent[channel] = true; }
     catch (err) { console.error(`[Assistant] portal alert by ${channel} failed:`, err.message); }
   };
+  if (isPhone(a.to)) {
+    await attempt('sms', () => sendSms(a.to, `MacTor Construction. ${a.title}\n${ev.text.slice(0, 300)}${a.url ? `\n${a.url}` : ''}`));
+    return save(!!sent.sms);
+  }
   if (a.to) {
     await attempt('email', () => emailClient({ ...a, body: ev.text }));
     return save(!!sent.email);
@@ -82,7 +96,8 @@ async function run() {
   if (!queued.length) return;
   const st = await prisma.assistantState.findUnique({ where: { id: 1 } });
   const hold = st?.paused || quietHours();
-  for (const ev of queued) if (ev.meta.to || ev.meta.urgent || !hold) await deliver(ev);
+  // Nobody gets a text at night.
+  for (const ev of queued) if (isPhone(ev.meta.to) ? !quietHours() : ev.meta.to || ev.meta.urgent || !hold) await deliver(ev);
 }
 
 // One pass at a time, so the cron and a new alert never send the same one twice.
@@ -95,13 +110,13 @@ function flushPortalAlerts() {
 // POST /api/assistant/portal-alert  { key, urgent, title, body, url, to }
 async function receive(req, res) {
   if (!authorized(req)) return res.status(401).json({ error: 'Unauthorized' });
-  const { key, urgent, title, body, url, to } = req.body || {};
+  const { key, urgent, title, body, url, to, lang } = req.body || {};
   if (![key, title, body].every(x => typeof x === 'string' && x.trim())) return res.status(400).json({ error: 'key, title and body are required' });
-  if (to != null && !(typeof to === 'string' && /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(to))) return res.status(400).json({ error: 'to must be one email address' });
+  if (to != null && !(typeof to === 'string' && (isPhone(to) || /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(to)))) return res.status(400).json({ error: 'to must be one email address or phone number' });
   try {
     await prisma.assistantEvent.create({ data: {
       direction: 'system', channel: 'portal', externalId: `portal:${key.slice(0, 80)}`, text: body.slice(0, 1200),
-      meta: { state: 'queued', to: to || null, urgent: urgent === true, title: title.slice(0, 120), url: typeof url === 'string' && /^https:\/\//.test(url) ? url.slice(0, 300) : null },
+      meta: { state: 'queued', to: to || null, lang: to && ['es', 'en'].includes(lang) ? lang : null, urgent: urgent === true, title: title.slice(0, 120), url: typeof url === 'string' && /^https:\/\//.test(url) ? url.slice(0, 300) : null },
     } });
   } catch (err) {
     if (err.code === 'P2002') return res.json({ ok: true, duplicate: true });
@@ -112,4 +127,4 @@ async function receive(req, res) {
   flushPortalAlerts();
 }
 
-module.exports = { receive, flushPortalAlerts };
+module.exports = { authorized, receive, flushPortalAlerts };
