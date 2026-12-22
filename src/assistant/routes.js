@@ -12,6 +12,7 @@ const zoho = require('./connectors/zoho');
 const email = require('./connectors/email');
 const photos = require('./photos');
 const contacts = require('./contacts');
+const portal = require('./portal');
 
 const router = express.Router();
 const openai = process.env.OPENAI_API_KEY ? new OpenAI({ apiKey: process.env.OPENAI_API_KEY }) : null;
@@ -126,6 +127,10 @@ router.post('/whatsapp', async (req, res) => {
     await sendToOwner(`⚠️ Error procesando tu mensaje: ${err.message}`, { kind: 'system' }).catch(() => {});
   });
 });
+
+// ── Client portal ────────────────────────────────────────────────
+
+router.post('/portal-alert', portal.receive);
 
 // ── OAuth (connect Gmail / Zoho) ─────────────────────────────────
 

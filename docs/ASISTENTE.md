@@ -19,6 +19,7 @@ Cron Anthropic 7:00 ─► brief diario     node-cron cada 15 min ─► alertas
 | `src/assistant/mcp.js` | MCP server con todas las herramientas del agente |
 | `src/assistant/actions.js` | Propuestas: confirmación con "sí N" y ejecución en código |
 | `src/assistant/alerts.js` | Alertas de correo urgente y de inspecciones nuevas |
+| `src/assistant/portal.js` | Avisos del portal de clientes: WhatsApp y correo; en emergencias también SMS, a cualquier hora |
 | `src/assistant/connectors/*` | Gmail, Zoho y el almacén de tokens cifrados |
 | `assistant/system-prompt.md` | Personalidad y reglas del agente |
 | `scripts/assistant-setup.js` | Crea el agente, el environment, el vault, la memoria y el brief diario |
@@ -84,6 +85,11 @@ node scripts/assistant-setup.js --update
 
 ### 8. Deploy
 Haz merge de la rama `feature/asistente-mac` a `master` en los dos repos (api → Railway, web → Vercel).
+
+### 9. Avisos del portal de clientes
+Pon el mismo valor aleatorio como `ASSISTANT_PORTAL_TOKEN` en Railway y en el portal. En el portal agrega también `ASSISTANT_ALERT_URL` (`<PUBLIC_API_URL>/api/assistant/portal-alert`) y `PORTAL_URL`. Sin esas variables el portal funciona, pero no avisa.
+
+Lo normal sale de 7:00 a 22:00 y respeta la **pausa**. Las emergencias salen siempre.
 
 ## Uso por WhatsApp
 - "¿qué tengo hoy?", "¿quién me debe?", "¿qué correos importantes tengo?", "resúmeme el correo de X"
