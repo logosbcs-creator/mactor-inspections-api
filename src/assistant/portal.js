@@ -14,7 +14,7 @@ const { noteForAgent } = require('./agent');
 const { quietHours } = require('./quiet');
 
 const MAX_TRIES = 8;
-const CLIENT_FROM = process.env.PORTAL_EMAIL_FROM || 'MacTor Construction <portal@mactor.ca>';
+const CLIENT_FROM = process.env.PORTAL_EMAIL_FROM || 'MacTor Construction <julio@mactor.ca>';
 const CLIENT_REPLY = 'julio@mactor.ca';
 
 function authorized(req) {
